@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# Secrets and personal config
+.env
+config/settings.yaml
+config/persona.yaml
+
+# Runtime data: databases, logs, models, generated files
+data/

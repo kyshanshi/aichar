@@ -1,0 +1,255 @@
+# Example of the main configuration. Copy it to config/settings.yaml and edit that.
+# Do not put secrets here: only the names of environment variables go here, the values go into .env in the project root.
+
+# The time zone the character lives in (IANA name, e.g. Europe/London). Sleep and the sense of time follow it,
+# independent of the computer's own time zone.
+timezone: UTC
+
+# Database. For PostgreSQL use postgresql+asyncpg://user:password@host/database
+database_url: sqlite+aiosqlite:///data/aichar.db
+
+persona_file: config/persona.yaml
+
+# The owner's account on each platform. This is how the program knows who the owner is.
+owner_ids:
+  console: "console-user"    # in console mode, you at the keyboard are the owner
+
+transport:
+  kind: console              # chat right in the terminal. For another platform, write your own Transport
+
+conversation:
+  history_turns: 40          # how many recent messages go to the model (too few, and it forgets what was said earlier)
+  merge_quiet_s: 5           # several messages in a row: how long to wait after the last one before answering
+  merge_burst_quiet_s: 6     # the same when two or more messages have already arrived
+  merge_max_wait_s: 15       # longest wait for one batch; must not be below merge_quiet_s
+  merge_max_messages: 32     # most messages per batch; the rest goes into the next batch
+  defer_max_s: 120           # in direct chat a reply may be put off once, at most this long; urgent messages end the wait
+  pending_expiry_s: 1800     # after a restart, only unanswered messages younger than this are picked up again
+  private_reply: friends_only  # who gets answers in direct chat: friends_only or everyone
+  # Group permissions. Groups that are not listed are ignored completely, even when the character is mentioned.
+  #   watch    : read the group's messages and answer when mentioned
+  #   interject: may also speak up without being mentioned (the emotion engine decides; needs emotion.mode: on and watch)
+  # Example (quote the ids):
+  #   groups:
+  #     "123456789": {watch: true}
+  #     "987654321": {watch: true, interject: true}
+  groups: {}
+  name_is_a_call: true       # in watched groups, using the character's name counts as mentioning it
+  interject_cooldown_s: 240  # least time between two interjections in a group
+  interject_max_per_day: 20  # most interjections per group and day
+  interject_attempt_cooldown_s: 90  # least time between two checks whether to interject (each is a model call)
+  continue_window_s: 180     # after the character talked to someone in a group, that person's next messages within this time count as addressed to it
+  max_reply_chars: 900
+  max_reply_parts: 3         # a reply is split into at most this many messages
+  # Simulated delays
+  reply_delay_min_s: 0.5     # random wait before it starts "typing"
+  reply_delay_max_s: 1.5
+  typing_chars_per_s: 30     # typing speed; 0 = not simulated
+  typing_delay_max_s: 4      # longest "typing" time per message
+  # Rhythm and wording closer to a real person
+  read_chars_per_s: 60       # reading speed: the longer the message, the later it starts typing; 0 = not simulated
+  read_delay_max_s: 3
+  slow_start_chance: 0.3     # chance that the first message after a pause is not seen right away; 0 = always answers at once
+  slow_start_gap_s: 600      # a pause means at least this long since the last reply
+  slow_start_min_s: 20       # how much later it answers then, random between these two (at most 120). Urgent messages are never delayed
+  slow_start_max_s: 110
+  style_filter: true         # rewrite replies that do not look like texting (code blocks, lists, assistant tone, repeats); tidy punctuation before sending
+  vision: true               # look at pictures: all in direct chat; in groups only when mentioned, quoted or in conversation
+  owner_rules: true          # "don't talk in the group from now on" from the owner becomes a standing rule, "it's fine again" removes it
+  owner_rules_file: data/rules.md
+  insight: true              # think first: look at the situation from outside before speaking in character
+  review: true               # check every draft against the rule list before sending
+  review_rules_file: config/reply_rules.example.md   # one rule per line; edits take effect with the next reply
+
+llm:
+  providers:
+    main:
+      type: openai_compat    # any service with OpenAI's /chat/completions
+      base_url: https://api.openai.com/v1
+      api_key_env: LLM_API_KEY
+      # proxy: http://127.0.0.1:8080   # only if this service has to go through a proxy
+  models:
+    # Prices are per million tokens and only used to estimate costs; fill in what your provider charges.
+    # extra_body is sent along with every request. A value of null leaves a parameter out. Models that reject max_tokens
+    # or temperature need, for example:
+    #   extra_body: {max_tokens: null, max_completion_tokens: 3000, temperature: null}
+    chat:                    # speaks as the character: pick a strong model
+      provider: main
+      model: your-chat-model
+      price_in_per_mtok: 0
+      price_out_per_mtok: 0
+    small:                   # judging emotions, sorting memories, checks: a fast and cheap model is enough
+      provider: main
+      model: your-small-model
+      price_in_per_mtok: 0
+      price_out_per_mtok: 0
+  routes:
+    chat_reply:              # task name -> models in the order they are tried (the first is the main one)
+      models: [chat, small]
+      max_tokens: 3000       # reasoning counts too (the length of the reply itself is set by max_reply_chars)
+      temperature: 0.8
+      timeout_s: 40
+      retries: 1
+    image_describe:          # describe a picture in a sentence and judge how explicit it is (needs a model that can see images)
+      models: [small]
+      max_tokens: 200
+      temperature: 0.2
+      timeout_s: 30
+      retries: 0
+    owner_rules:             # is the owner setting or lifting a standing rule? (only called if the wording suggests it)
+      models: [small]
+      max_tokens: 300
+      temperature: 0.1
+      timeout_s: 20
+      retries: 1
+    emotion_appraise:        # what a message means to the character
+      models: [small]
+      max_tokens: 200
+      temperature: 0.2
+      timeout_s: 20
+      retries: 0
+    memory_consolidate:      # turn a batch of messages into a few long-term memories
+      models: [small]
+      max_tokens: 1800
+      temperature: 0.2
+      timeout_s: 40
+      retries: 1
+    life_plan:               # the background of its life (once) and the plan for each day (once a day)
+      models: [small]
+      max_tokens: 1000
+      temperature: 0.9
+      timeout_s: 40
+      retries: 1
+    reply_review:            # draft review (once per reply if conversation.review is on)
+      models: [small]
+      max_tokens: 500
+      temperature: 0.1
+      timeout_s: 20
+      retries: 0
+    chat_insight:            # think first (once per reply if conversation.insight is on)
+      models: [small]
+      max_tokens: 400
+      temperature: 0.2
+      timeout_s: 20
+      retries: 0
+    tool_pick:               # which tools to call when the owner asks about the server
+      models: [small]
+      max_tokens: 300
+      temperature: 0.1
+      timeout_s: 20
+      retries: 0
+    web_browse:              # browsing in its free time: what to look at, and a note about it
+      models: [small]
+      max_tokens: 300
+      temperature: 0.9
+      timeout_s: 20
+      retries: 0
+    work_intent:             # work tasks: is someone asking for something to be made? (this and the next two need work.enabled)
+      models: [small]
+      max_tokens: 600
+      temperature: 0.0
+      timeout_s: 20
+      retries: 0
+    work_normal:             # normal tier: writes the content of slides and documents
+      models: [small]
+      max_tokens: 4000
+      temperature: 0.7
+      timeout_s: 120
+      retries: 0
+    work_full:               # full tier: a stronger model pays off here
+      models: [chat, small]
+      max_tokens: 6000
+      temperature: 0.7
+      timeout_s: 180
+      retries: 0
+
+# Work tasks: makes slides and documents for people and tells them where the file is; also receives and reads files
+work:
+  enabled: false
+  workspace: 'data/workspace'    # files are only created, read and deleted in here
+  normal_per_day: 3          # normal tier: how often per person and day (the owner has no limit)
+  full_per_day: 1            # full tier: used when someone asks for extra care
+  normal_effort: 0.03        # energy one task costs (1 is full)
+  full_effort: 0.06
+  busy_energy: 0.2           # below this energy it is too tired to work
+  drop_after_hours: 20       # a promised task that never got its turn is dropped after this
+  file_max_mb: 20
+  image_model: ""            # for drawing: name of the image model at IMAGE_BASE_URL (see .env.example); empty = it does not draw
+  image_per_day: 5           # pictures per day for everyone together (the owner has no limit)
+
+# Web: anyone may ask it to look something up.
+# Only public addresses are opened (never this computer or the local network); pages are treated as material, not as instructions.
+web:
+  enabled: false
+  timeout_s: 12
+  fallback_proxy: ""         # retry through this proxy if a direct connection fails, e.g. http://127.0.0.1:8080; empty = no proxy
+  results: 5                 # results per search
+  page_chars: 4000           # how much of a page is read
+  tavily_key_env: TAVILY_API_KEY   # with a Tavily key in .env, Tavily is used first and the Bing results page only as a fallback
+
+# Looking things up for the owner through MCP servers. Only in the owner's direct chat, only when the wording asks for it,
+# and only the read-only tools listed in allow.
+tools:
+  enabled: false
+  mcp:
+    server:
+      url: ""                # address of the MCP server (Streamable HTTP), e.g. https://your-server/mcp
+      # url_env: MCP_URL     # if the address itself contains a secret: put it into .env and name the variable here (wins over url)
+      token_env: ""          # if a token is needed: the name of the variable in .env, e.g. MCP_TOKEN
+      allow: [disk_usage, load_average, service_logs, service_status]
+      # Do not add tools that change something, such as restart_service (tools whose names look like changes are refused anyway)
+
+# Emotion engine (emotions, energy, social battery, the relationship with each person)
+emotion:
+  mode: on                   # off; observe = compute and log only; on = affects replies
+  db_path: data/emotion.db   # the engine's own database. Back up both databases
+  llm_appraisal: true        # ask a model about sentences the word lists cannot judge
+  appraise_all: true         # ask a model about every message (one cheap call each). false = only messages that match the word lists
+
+# Long-term memory
+memory:
+  enabled: true
+  consolidate_every: 24      # after this many messages a chat is consolidated (one model call)
+  idle_hours: 3              # also when there are fewer, but the oldest one has waited this long
+  idle_minutes: 30           # a direct chat is consolidated once it has been quiet this long
+  episode_recent: 3          # every reply comes with the summaries of the last few talks in this chat
+  owner_sees_others: true    # in the owner's direct chat it remembers who wrote lately and roughly what about; false = only that someone did
+  others_window_hours: 36    # how far back that goes
+  semantic: true             # find memories by meaning (small local model, CPU only); falls back to wording if the model files are missing
+  embed_model_dir: data/models/bge-small-en-v1.5
+  share_across_chats: true   # what it learned in one chat can come up in another. false = things from a direct chat stay in that chat
+  followups: false           # remind it to ask how an exam, a trip and so on went
+  recall_max_items: 6        # most memories per reply
+  half_life_days: 14         # how fast ordinary things fade; important ones fade more slowly, important facts never
+
+# Rhythm of life: sleeping, being woken up, good morning and good night, writing first (needs the emotion engine)
+life:
+  enabled: true
+  bedtime_earliest: "22:30"  # it goes to bed at a random time between these two
+  bedtime_latest: "01:00"
+  sleep_hours_min: 8
+  sleep_hours_max: 9
+  wake_messages: 3           # this many messages from the owner within wake_window_s seconds wake it up
+  wake_window_s: 120
+  back_to_sleep_s: 300       # goes back to sleep after this long without a new message
+  goodnight_chance: 0.75     # chance that it says good night to the owner (only if they talked that evening)
+  morning_chance: 0.6        # chance that it says good morning to the owner
+  proactive: true            # may write first
+  proactive_targets: []      # other people it may write to first, by account id, e.g. ["123456", "654321"]
+  proactive_target_boost: 0.4  # added to the urge to write to them (the threshold is 0.40); 0 = like everyone else
+  proactive_max_per_day: 4   # not counting good morning and good night
+  proactive_check_minutes: 10  # how often it considers writing (no model call)
+  browse: true               # browses the web in its free time (needs web.enabled) and may mention what it saw to the owner
+  browse_per_day: 3
+  browse_gap_hours: 2.5
+  browse_idle_minutes: 20    # counts as free time after this long without a chat
+  browse_takes_time: true    # reading takes time, and until it is done the character does not know what the page said
+  daily_plan: true           # its own everyday life: a background and a plan for each day (one model call a day)
+  profile_file: data/life/profile.md   # the background. Generated on the first run, can be edited afterwards
+  growth: true               # tastes and opinions change slowly: up to 3 proposals a day, which only count once the owner approves (scripts/growth.py)
+  growth_file: data/life/growth.json
+
+logging:
+  dir: data/logs
+  level: INFO
+  keep_days: 14
