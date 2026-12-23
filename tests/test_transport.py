@@ -37,6 +37,24 @@ async def test_console_session_from_start_to_quit(clock, monkeypatch, capsys):
     assert "Finn> I'm here" in capsys.readouterr().out
 
 
+async def test_console_message_ids_differ_after_a_restart(clock, monkeypatch):
+    """A repeated id is taken for a duplicate, so the first messages after a restart would get no answer."""
+    ids = []
+
+    async def nothing() -> None:
+        pass
+
+    async def on_message(msg: InboundMessage) -> None:
+        ids.append(msg.platform_msg_id)
+
+    for _ in range(2):
+        bus = EventBus()
+        bus.subscribe(InboundMessage, on_message)
+        monkeypatch.setattr("sys.stdin", io.StringIO("one\ntwo\n/quit\n"))
+        await ConsoleTransport(bus, clock)._main(nothing, nothing)
+    assert len(ids) == len(set(ids)) == 4
+
+
 async def test_console_shows_where_files_and_pictures_are(clock, tmp_path, capsys):
     t = ConsoleTransport(EventBus(), clock)
     assert await t.send_file(CHAT, str(tmp_path / "a.docx"), "a.docx") is True

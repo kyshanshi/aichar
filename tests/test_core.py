@@ -137,3 +137,13 @@ async def test_extra_body_reaches_the_request():
                      timeout_s=5, extra={"thinking": {"type": "enabled"}, "reasoning_effort": "low"})
     assert seen["thinking"] == {"type": "enabled"} and seen["reasoning_effort"] == "low" and seen["model"] == "some-model"
     await p.aclose()
+
+
+async def test_drain_returns_when_a_task_has_only_just_finished():
+    """This used to spin forever, which could hang the program on /quit."""
+    bus = EventBus()
+    bus.publish_nowait(object())
+    await asyncio.sleep(0)  # the task is done now, but not removed yet
+    assert len(bus._tasks) == 1
+    await bus.drain()
+    assert not bus._tasks

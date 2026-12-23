@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import sys
 from pathlib import Path
+from uuid import uuid4
 
 from aichar.core.clock import Clock
 from aichar.core.terms import fill
@@ -22,6 +23,7 @@ class ConsoleTransport:
         self._bus = bus
         self._clock = clock
         self._user_name = user_name
+        self._run = uuid4().hex[:8]  # message ids must not repeat after a restart, or they are taken for duplicates
         self._seq = 0
 
     async def send(self, message: OutboundMessage) -> None:
@@ -63,7 +65,7 @@ class ConsoleTransport:
                         sender_name=self._user_name,
                         segments=(Segment.text(text),),
                         mentioned_me=True,
-                        platform_msg_id=f"c{self._seq}",
+                        platform_msg_id=f"{self._run}-{self._seq}",
                         sent_at=self._clock.now(),
                     )
                 )

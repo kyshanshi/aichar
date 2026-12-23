@@ -51,3 +51,4 @@ class EventBus:
         """Wait for all background-published events to finish (used in shutdown and tests)."""
         while self._tasks:
             await asyncio.gather(*list(self._tasks), return_exceptions=True)
+            await asyncio.sleep(0)  # gather does not yield if every task is done already, and finished tasks would never be removed
