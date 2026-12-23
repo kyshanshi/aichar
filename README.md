@@ -1,5 +1,7 @@
 # aichar
 
+[![Tests](https://github.com/kyshanshi/aichar/actions/workflows/tests.yml/badge.svg)](https://github.com/kyshanshi/aichar/actions/workflows/tests.yml)
+
 A long-running AI character with its own daily routine, emotions and memory. It gets sleepy and tired, remembers what you told it last week, and sometimes messages you first. You chat with it in your terminal, so no messaging account is needed.
 
 Who the character is, how it talks and what it calls you all live in one persona file. Swap the file and you get a different person. The bundled example character, Finn, is fictional.
